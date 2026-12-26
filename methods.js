@@ -263,10 +263,29 @@ export function setupEngine (engine) {
   }
 
 
+  /**
+   * Charges the evaluation's budget for a loop over `iterable`, before it starts. Something that does not say how long
+   * it is gets charged as it is walked.
+   */
+  function charged (iterable, engine) {
+    if (!iterable || typeof iterable !== 'object') return iterable
+    const size = Array.isArray(iterable) ? iterable.length : typeof iterable[Symbol.iterator] === 'function' ? iterable.size ?? iterable.length : Object.keys(iterable).length
+    if (size >= 0) {
+      engine.charge(+size)
+      return iterable
+    }
+    return (function * () {
+      for (const item of iterable) {
+        engine.charge(1)
+        yield item
+      }
+    })()
+  }
+
   engine.addMethod('each', {
     method: (preprocessed, context, above, engine) => {
       const [data, options] = processArgs(preprocessed)
-      const iterable = engine.run(data[0], context, { above })
+      const iterable = charged(engine.run(data[0], context, { above }), engine)
       if (!iterable || typeof iterable !== 'object') return ''
       let res = ''
       const struct = { above: [null, context, above] }
@@ -291,7 +310,7 @@ export function setupEngine (engine) {
     },
     asyncMethod: async (preprocessed, context, above, engine) => {
       const [data, options] = processArgs(preprocessed)
-      const iterable = await engine.run(data[0], context, { above })
+      const iterable = charged(await engine.run(data[0], context, { above }), engine)
       if (!iterable || typeof iterable !== 'object') return ''
       let res = ''
       const struct = { above: [null, context, above] }
@@ -314,7 +333,8 @@ export function setupEngine (engine) {
       const [data, options] = processArgs(preprocessed)
       const { async } = buildState
       let [selector, mapper] = data
-      selector = Compiler.buildString(selector, buildState)
+      // Every compiled form of the loop takes its list from here.
+      selector = `methods.charged(${Compiler.buildString(selector, buildState)}, engine)`
       const mapState = {
         ...buildState,
         avoidInlineAsync: true,
@@ -325,6 +345,7 @@ export function setupEngine (engine) {
       buildState.methods.push(mapper)
       buildState.methods.each = each
       buildState.methods.eachAsync = eachAsync
+      buildState.methods.charged = charged
 
       // Todo: Maybe we can make a utility for this.
       let currentState = '{ "index": x, "length": l, "position": p }'
@@ -759,6 +780,10 @@ export function setupEngine (engine) {
           return `${asyncPrefix}methods[${buildState.methods.length - 1}](context, methods.inlineFrame(${table}, above))`
       }
   })
+
+  // These only have to wait if something inside them does. Set after `addMethod`, which would replace it.
+  engine.methods.each[Constants.Sync] = engine.methods.map[Constants.Sync]
+  engine.methods.with[Constants.Sync] = engine.methods.map[Constants.Sync]
 
   engine.addMethod('%partial', {
       method: (args, context, above, engine) => {

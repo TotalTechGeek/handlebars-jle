@@ -1,6 +1,7 @@
 import { AsyncLogicEngine, LogicEngine, Compiler, Constants } from "json-logic-engine";
 import { parse } from './parser/jl-parser-entry.js'
 import { setupEngine, contextReads } from "./methods.js";
+const LIMITS = { maxStringLength: Infinity, maxArrayLength: Infinity, maxRuleDepth: Infinity };
 
 /**
  * Internal function to register a partial with the engine.
@@ -43,7 +44,7 @@ export class Handlebars {
      * @type {import('json-logic-engine').LogicEngine}
      * @public
      */
-    this.engine = setupEngine(new LogicEngine())
+    this.engine = setupEngine(new LogicEngine(undefined, LIMITS))
   }
 
   /**
@@ -81,7 +82,7 @@ export class AsyncHandlebars {
      * @type {import('json-logic-engine').AsyncLogicEngine}
      * @public
      */
-    this.engine = setupEngine(new AsyncLogicEngine())
+    this.engine = setupEngine(new AsyncLogicEngine(undefined, LIMITS))
   }
 
   /**
