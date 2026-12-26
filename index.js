@@ -3,6 +3,34 @@ import { parse } from './parser/jl-parser-entry.js'
 import { setupEngine, contextReads } from "./methods.js";
 
 /**
+ * @typedef {object} Limits
+ * @property {number} [maxStringLength] The longest output a template may render.
+ * @property {number} [maxArrayLength] The longest list that can be looped over.
+ * @property {number} [maxIterations] The loop iterations one render may run, nested loops included.
+ * @property {number} [maxRuleDepth] How deeply a template may nest; a block is about four levels.
+ * @property {number} [maxDepth] How deeply a `reduce` accumulator can nest.
+ */
+
+/**
+ * The limits used unless others are given. Set one to `Infinity` to turn it off.
+ * @type {Readonly<Limits>}
+ */
+export const DEFAULT_LIMITS = Object.freeze({
+  maxStringLength: 1 << 22,
+  maxArrayLength: 100000,
+  maxIterations: 1000000,
+  maxRuleDepth: 1000
+});
+
+/**
+ * Loops and most helpers build their output without the engine seeing it, so its length is checked here.
+ */
+function checkOutput (output, max) {
+  if (typeof output === 'string' && output.length > max) throw { type: 'Exceeded Allowed Length' }
+  return output
+}
+
+/**
  * Internal function to register a partial with the engine.
  * @param {string} name
  * @param {string} script
@@ -36,14 +64,17 @@ function registerPartial (name, script, options, engine, interpreted) {
 export class Handlebars {
   #interpreted;
 
-  constructor ({ interpreted = false } = {}) {
+  /**
+   * @param {{ interpreted?: boolean, limits?: Limits }} [options]
+   */
+  constructor ({ interpreted = false, limits = {} } = {}) {
     this.#interpreted = interpreted
     /**
      * The logic engine
      * @type {import('json-logic-engine').LogicEngine}
      * @public
      */
-    this.engine = setupEngine(new LogicEngine())
+    this.engine = setupEngine(new LogicEngine(undefined, { ...DEFAULT_LIMITS, ...limits }))
   }
 
   /**
@@ -54,8 +85,9 @@ export class Handlebars {
    */
   compile (script, options = {}) {
     const logic = compileToJSON(script, { ...options, methods: this.engine.methods })
-    if (this.#interpreted) return (data) => this.engine.run(logic, data)
-    return this.engine.build(logic)
+    const render = this.#interpreted ? (data) => this.engine.run(logic, data) : this.engine.build(logic)
+    const max = this.engine.options.maxStringLength
+    return (data) => checkOutput(render(data), max)
   }
 
   /**
@@ -74,14 +106,17 @@ export class AsyncHandlebars {
 
 
 
-  constructor ({ interpreted = false } = {}) {
+  /**
+   * @param {{ interpreted?: boolean, limits?: Limits }} [options]
+   */
+  constructor ({ interpreted = false, limits = {} } = {}) {
     this.#interpreted = interpreted
     /**
      * The async logic engine
      * @type {import('json-logic-engine').AsyncLogicEngine}
      * @public
      */
-    this.engine = setupEngine(new AsyncLogicEngine())
+    this.engine = setupEngine(new AsyncLogicEngine(undefined, { ...DEFAULT_LIMITS, ...limits }))
   }
 
   /**
@@ -92,7 +127,8 @@ export class AsyncHandlebars {
    */
   compile (script, options = {}) {
     const logic = compileToJSON(script, { ...options, methods: this.engine.methods })
-    if (this.#interpreted) return (data) => this.engine.run(logic, data)
+    const max = this.engine.options.maxStringLength
+    if (this.#interpreted) return async (data) => checkOutput(await this.engine.run(logic, data), max)
     let method = this.engine.build(logic)
     let finished = false
     return async (data) => {
@@ -100,7 +136,7 @@ export class AsyncHandlebars {
         method = await method
         finished = true
       }
-      return method(data)
+      return checkOutput(await method(data), max)
     }
   }
 
@@ -113,8 +149,9 @@ export class AsyncHandlebars {
    */
   compileAsync (script, options = {}) {
     const logic = compileToJSON(script, { ...options, methods: this.engine.methods })
-    if (this.#interpreted) return Promise.resolve((data) => this.engine.run(logic, data))
-    return this.engine.build(logic)
+    const max = this.engine.options.maxStringLength
+    const render = this.#interpreted ? Promise.resolve((data) => this.engine.run(logic, data)) : this.engine.build(logic)
+    return render.then((method) => async (data) => checkOutput(await method(data), max))
   }
 
   /**
