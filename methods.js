@@ -271,6 +271,7 @@ export function setupEngine (engine) {
     if (!iterable || typeof iterable !== 'object') return iterable
     const size = Array.isArray(iterable) ? iterable.length : typeof iterable[Symbol.iterator] === 'function' ? iterable.size ?? iterable.length : Object.keys(iterable).length
     if (size >= 0) {
+      if (size > engine.options.maxArrayLength) throw { type: 'Exceeded Allowed Length' }
       engine.charge(+size)
       return iterable
     }

@@ -316,6 +316,23 @@ are visible to the partial, which is the usual layout pattern:
 | `AsyncHandlebars` | `compileAsync()` | Promise of a compiled async renderer |
 | `AsyncHandlebars` | `{ interpreted: true }` | Interpreted async renderer |
 
+## Limits
+
+Templates render within limits, so that one written by a user cannot run away. Adjust them when you create an instance:
+
+```js
+const hbs = new Handlebars({ limits: { maxIterations: 50000, maxStringLength: 100000 } })
+```
+
+| Limit | Default | What it limits |
+| --- | --- | --- |
+| `maxStringLength` | `4194304` | Length of the rendered output |
+| `maxArrayLength` | `100000` | Length of a list that is looped over |
+| `maxIterations` | `1000000` | Loop iterations in one render, nested loops included |
+| `maxRuleDepth` | `1000` | How deeply blocks nest (a block is about four levels) |
+
+Set any limit to `Infinity` to turn it off. `AsyncHandlebars` takes the same option.
+
 ## Content Security Policy (CSP)
 
 Strict CSP configurations commonly omit `'unsafe-eval'` from `script-src`,
